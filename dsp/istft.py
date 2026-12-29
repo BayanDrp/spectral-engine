@@ -40,10 +40,13 @@ def istft_channels(Z: np.ndarray, cfg: Config, length: int | None = None) -> np.
     if length is not None:
         if length < 0:
             raise ValueError("length must be non-negative")
-        if length <= out.shape[1]:
-            out = out[:, :length]
+        offset = cfg.N_FFT // 2
+        start = offset
+        stop = offset + length
+        if stop <= out.shape[1]:
+            out = out[:, start:stop]
         else:
-            pad = np.zeros((channels, length - out.shape[1]), dtype=np.float64)
-            out = np.concatenate((out, pad), axis=1)
+            pad = np.zeros((channels, stop - out.shape[1]), dtype=np.float64)
+            out = np.concatenate((out[:, start:], pad), axis=1)
 
     return np.transpose(out.astype(np.float32), (1, 0))

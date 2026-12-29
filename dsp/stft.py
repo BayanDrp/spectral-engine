@@ -33,14 +33,18 @@ def stft_channels(pcm: np.ndarray, cfg: Config) -> np.ndarray:
 
     window = np.hanning(cfg.N_FFT).astype(np.float32)
 
-    # Pad the tail so the last sample belongs to a frame.
-    # Without this, up to HOP_LENGTH - 1 samples are left uncovered and cannot
-    # be rebuilt by ISTFT.
+    # Center pad both sides so every original sample has full window overlap.
+    # Without left padding, masking can blow up at the first few samples where
+    # the overlap-add window sum is near zero.
     n_samples = x.shape[0]
-    n_frames = 1 + (n_samples - 1) // cfg.HOP_LENGTH
-    pad_total = cfg.N_FFT + (n_frames - 1) * cfg.HOP_LENGTH - n_samples
-    if pad_total > 0:
-        x = np.pad(x, ((0, pad_total), (0, 0)), mode="constant")
+    pad_left = cfg.N_FFT // 2
+    min_len = n_samples + pad_left + cfg.N_FFT // 2
+    padded_len = min_len + (-(min_len - cfg.N_FFT)) % cfg.HOP_LENGTH
+    x = np.pad(
+        x,
+        ((pad_left, padded_len - n_samples - pad_left), (0, 0)),
+        mode="constant",
+    )
 
     # Shape: (frames, channels, N_FFT)
     frames = np.lib.stride_tricks.sliding_window_view(
