@@ -18,9 +18,6 @@ def stft_channels(pcm: np.ndarray, cfg: Config) -> np.ndarray:
             f"pcm has {x.shape[1]} channels, but cfg.CHANNELS is {cfg.CHANNELS}"
         )
 
-    if cfg.N_FFT <= 0 or cfg.HOP_LENGTH <= 0 or cfg.SAMPLE_RATE <= 0:
-        raise ValueError("N_FFT, HOP_LENGTH, and SAMPLE_RATE must be positive")
-
     if x.shape[0] < cfg.N_FFT:
         raise ValueError(
             f"Number of samples ({x.shape[0]}) is less than N_FFT ({cfg.N_FFT})"
