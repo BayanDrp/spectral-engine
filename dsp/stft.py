@@ -31,10 +31,7 @@ def stft_channels(pcm: np.ndarray, cfg: Config) -> np.ndarray:
     else:
         x = x.astype(np.float32)
 
-    if cfg.WINDOW.lower() == "hann":
-        window = np.hanning(cfg.N_FFT).astype(np.float32)
-    else:
-        raise ValueError(f"Unsupported window: {cfg.WINDOW!r}")
+    window = np.hanning(cfg.N_FFT).astype(np.float32)
 
     # Pad the tail so the last sample belongs to a frame.
     # Without this, up to HOP_LENGTH - 1 samples are left uncovered and cannot
