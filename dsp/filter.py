@@ -30,13 +30,16 @@ def hpss_masks(Z: np.ndarray, kernel_freq: int = 17, kernel_time: int = 17):
     return (H / denom).astype(np.float32), (P / denom).astype(np.float32)
 
 
-def center_mask(Z: np.ndarray) -> np.ndarray:
-    """Return stereo center weight shaped (1, 1, frames)."""
+def center_mask(Z: np.ndarray, smooth_frames: int = 9) -> np.ndarray:
+    """Return smoothed stereo center weight shaped (1, 1, frames)."""
+    from scipy.ndimage import uniform_filter1d
+
     if Z.shape[0] < 2:
         raise ValueError("center_mask needs stereo channels")
     mid = np.abs(Z[0] + Z[1]).mean(axis=0)
     side = np.abs(Z[0] - Z[1]).mean(axis=0)
     weight = mid / (mid + side + 1e-8)
+    weight = uniform_filter1d(weight, size=smooth_frames, mode="nearest")
     return weight[np.newaxis, np.newaxis, :].astype(np.float32)
 
 
