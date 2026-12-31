@@ -87,6 +87,21 @@ class MaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_mask(self.Z, M, 1.0, -1.0)
 
+    def test_custom_bands(self):
+        state = validate_state(FilterState(custom_bands=((100.0, 200.0),)))
+        M = build_mask(self.Z, self.cfg, state)
+        b = band_mask(self.cfg, 100.0, 200.0)
+        self.assertAlmostEqual(float(M[0, b[0, :, 0] == 1].mean()), 0.0, places=5)
+        self.assertAlmostEqual(float(M[0, b[0, :, 0] == 0].mean()), 1.0, places=5)
+
+    def test_component_registry(self):
+        from dsp.filter import COMPONENTS
+
+        self.assertEqual(
+            set(COMPONENTS),
+            {"bass", "highs", "vocal", "drums", "melody"},
+        )
+
     def test_state_validation(self):
         validate_state(FilterState())
         with self.assertRaises(ValueError):
@@ -97,6 +112,10 @@ class MaskTests(unittest.TestCase):
             validate_state(FilterState(gain=-1.0))
         with self.assertRaises(ValueError):
             validate_state(FilterState(knob="bad"))
+        with self.assertRaises(ValueError):
+            validate_state(FilterState(custom_bands=((-1.0, 100.0),)))
+        with self.assertRaises(ValueError):
+            validate_state(FilterState(custom_bands=((100.0, 30000.0),)))
 
 
 if __name__ == "__main__":

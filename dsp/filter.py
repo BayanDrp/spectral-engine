@@ -1,9 +1,13 @@
 import numpy as np
 from config import Config
 
-BASS_HZ = (0.0, 250.0)
-VOCAL_HZ = (300.0, 3400.0)
-HIGHS_HZ = (4000.0, 22050.0)
+COMPONENTS = {
+    "bass": {"kind": "band", "range": (0.0, 250.0)},
+    "highs": {"kind": "band", "range": (4000.0, 22050.0)},
+    "vocal": {"kind": "band_center", "range": (300.0, 3400.0)},
+    "drums": {"kind": "hpss", "part": "percussive"},
+    "melody": {"kind": "hpss", "part": "harmonic"},
+}
 
 
 def band_mask(cfg: Config, low_hz: float, high_hz: float) -> np.ndarray:
@@ -36,39 +40,27 @@ def center_mask(Z: np.ndarray) -> np.ndarray:
     return weight[np.newaxis, np.newaxis, :].astype(np.float32)
 
 
-def bass_mask(cfg: Config) -> np.ndarray:
-    return band_mask(cfg, *BASS_HZ)
-
-
-def highs_mask(cfg: Config) -> np.ndarray:
-    return band_mask(cfg, *HIGHS_HZ)
-
-
-def vocal_mask(cfg: Config, Z: np.ndarray) -> np.ndarray:
-    return band_mask(cfg, *VOCAL_HZ) * center_mask(Z)
+def component_mask(name: str, Z: np.ndarray, cfg: Config, H, P) -> np.ndarray:
+    """Return the removal mask for one named component."""
+    spec = COMPONENTS[name]
+    if spec["kind"] == "band":
+        return band_mask(cfg, *spec["range"])
+    if spec["kind"] == "band_center":
+        return band_mask(cfg, *spec["range"]) * center_mask(Z)
+    return P if spec["part"] == "percussive" else H
 
 
 def build_mask(Z: np.ndarray, cfg: Config, state) -> np.ndarray:
-    """Design M in [0, 1], shape (channels, freq_bins, frames), from state.muted."""
+    """Design M in [0, 1], shape (channels, freq_bins, frames), from state."""
     M = np.ones_like(Z.real, dtype=np.float32)
     H, P = None, None
 
     for name in state.muted:
-        if name == "bass":
-            M *= 1.0 - bass_mask(cfg)
-        elif name == "highs":
-            M *= 1.0 - highs_mask(cfg)
-        elif name == "vocal":
-            M *= 1.0 - vocal_mask(cfg, Z)
-        elif name == "drums":
-            if H is None:
-                H, P = hpss_masks(Z)
-            M *= H
-        elif name == "melody":
-            if H is None:
-                H, P = hpss_masks(Z)
-            M *= P
-        else:
-            raise ValueError(f"unknown muted component: {name!r}")
+        if name in ("drums", "melody") and H is None:
+            H, P = hpss_masks(Z)
+        M *= 1.0 - component_mask(name, Z, cfg, H, P)
+
+    for low_hz, high_hz in state.custom_bands:
+        M *= 1.0 - band_mask(cfg, low_hz, high_hz)
 
     return M
