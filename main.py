@@ -59,7 +59,9 @@ async def serve_stream(input_path: str, cfg, state: FilterState, host: str, port
             filtered = proc.process(chunk)
             proc_ms = (time.perf_counter() - t0) * 1000
             ts_ms = idx * cfg.CHUNK_DURATION_MS
-            await bridge.broadcast(audio_message(filtered, ts_ms))
+            await bridge.broadcast(audio_message(
+                filtered, ts_ms, cfg.SAMPLE_RATE, bridge.sample_rate
+            ))
             await bridge.broadcast(spectrogram_message(filtered, cfg))
             await bridge.broadcast(stats_message(proc_ms, idx, ts_ms, len(bridge.clients)))
             idx += 1

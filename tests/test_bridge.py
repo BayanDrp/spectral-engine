@@ -1,8 +1,8 @@
 import unittest
 import numpy as np
 
-from bridge.protocol import AUDIO, SPECTROGRAM, STATS, CONTROL, encode, decode, pack_pcm16, unpack_pcm16
-from bridge.serializers import audio_message, spectrogram_message, stats_message
+from bridge.protocol import AUDIO, SPECTROGRAM, STATS, CONTROL, CLIENT_INFO, encode, decode, pack_pcm16, unpack_pcm16
+from bridge.serializers import audio_message, spectrogram_message, stats_message, resample_pcm
 from control.controller import Controller
 from state import FilterState
 from config import CONFIG
@@ -32,6 +32,15 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(s["bands"], 128)
         st = stats_message(1.2, 0, 0.0, 1)
         self.assertEqual(st["type"], STATS)
+
+    def test_resample_pcm(self):
+        pcm = np.stack((np.sin(np.linspace(0, 20, 4410)),
+                        np.cos(np.linspace(0, 20, 4410))), axis=1).astype(np.float32)
+        out = resample_pcm(pcm, 44100, 48000)
+        self.assertEqual(out.shape, (4800, 2))
+        self.assertEqual(out.dtype, np.float32)
+        self.assertLess(abs(float(np.max(np.abs(out))) - 1.0), 0.05)
+        self.assertIs(resample_pcm(pcm, 44100, 44100), pcm)
 
     def test_controller(self):
         c = Controller()

@@ -4,20 +4,19 @@ const CHANNELS = 2;
 class RingBufferProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.capacity = SOURCE_RATE * CHANNELS * 4; // 4 seconds of source PCM
+    this.capacity = sampleRate * CHANNELS * 4; // 4 seconds
     this.buf = new Float32Array(this.capacity);
-    this.write = 0;         // integer interleaved index
-    this.read = 0;          // float interleaved index
-    this.count = 0;         // unread floats
-    this.step = 2.0 * SOURCE_RATE / sampleRate; // source floats per output frame
-    this.prebuffer = Math.floor(SOURCE_RATE * 0.25) * CHANNELS;
+    this.read = 0;
+    this.write = 0;
+    this.count = 0;
+    this.prebuffer = Math.floor(sampleRate * 0.25) * CHANNELS;
     this.ready = false;
     this.underruns = 0;
     this.port.onmessage = (e) => {
       if (!e.data || !e.data.pcm) return;
       const pcm = e.data.pcm;
       for (let i = 0; i < pcm.length; i++) {
-        if (this.count >= this.capacity - 2) {
+        if (this.count >= this.capacity - CHANNELS) {
           this.read = (this.read + 1) % this.capacity;
           this.count--;
         }
@@ -26,13 +25,6 @@ class RingBufferProcessor extends AudioWorkletProcessor {
         this.count++;
       }
     };
-  }
-
-  sampleAt(pos, ch) {
-    const i0 = ((Math.floor(pos) + ch) % this.capacity + this.capacity) % this.capacity;
-    const i1 = (i0 + 1) % this.capacity;
-    const frac = pos - Math.floor(pos);
-    return this.buf[i0] + (this.buf[i1] - this.buf[i0]) * frac;
   }
 
   process(inputs, outputs) {
@@ -47,16 +39,16 @@ class RingBufferProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ ready: true, ctx_rate: sampleRate });
     }
     for (let i = 0; i < frames; i++) {
-      if (this.count < this.step + 2) {
+      if (this.count < CHANNELS) {
         for (let c = 0; c < CHANNELS; c++) out[c][i] = 0;
         this.underruns++;
         continue;
       }
       for (let c = 0; c < CHANNELS; c++) {
-        out[c][i] = this.sampleAt(this.read, c);
+        out[c][i] = this.buf[this.read];
+        this.read = (this.read + 1) % this.capacity;
+        this.count--;
       }
-      this.read = (this.read + this.step) % this.capacity;
-      this.count -= this.step;
     }
     if (this.underruns > 2205) {
       this.port.postMessage({ underruns: this.underruns });

@@ -115,6 +115,9 @@ toggleBtn.onclick = async () => {
   };
   worklet.connect(ctx.destination);
   toggleBtn.textContent = `buffering (context ${ctx.sampleRate} Hz)`;
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'CLIENT_INFO', sample_rate: ctx.sampleRate }));
+  }
   toggleBtn.disabled = true;
 };
 
