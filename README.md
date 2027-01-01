@@ -108,9 +108,10 @@ python3 main.py --serve --input song.mp3
 
 Open `http://127.0.0.1:8766` in a browser and click **Enable audio**.
 
-Messages: `AUDIO` (int16 PCM chunks), `SPECTROGRAM` (128 log-spaced dB bands),
-`STATS` (processing time), and `CONTROL` (FilterState changes from the UI).
-Browser playback uses AudioWorklet with a ring buffer.
+Messages: `AUDIO` (44100 Hz int16 PCM chunks), `SPECTROGRAM` (128 log-spaced dB
+bands), `STATS` (processing time), and `CONTROL` (FilterState changes from the UI).
+Browser playback uses scheduled `AudioBufferSourceNode` chunks, with Web Audio
+handling any output device sample-rate conversion.
 
 ## Tests
 

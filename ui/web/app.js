@@ -4,11 +4,10 @@ const SPEC_BANDS = 128;
 
 let ws = null;
 let ctx = null;
-let worklet = null;
+let nextTime = 0;
 let knob = '1.00001';
 let muted = new Set();
 let customBands = [];
-let specX = 0;
 
 const statusEl = document.getElementById('status');
 const statsEl = document.getElementById('stats');
@@ -53,21 +52,32 @@ function drawSpectrogram(bytes) {
     g.fillStyle = `rgb(${r},${gg},${b})`;
     g.fillRect(canvas.width - colW, y, colW, Math.ceil(canvas.height / SPEC_BANDS) + 1);
   }
-  specX++;
+}
+
+function playChunk(bytes) {
+  if (!ctx) return;
+  const ints = new Int16Array(bytes.buffer);
+  const frames = ints.length / 2;
+  const buf = ctx.createBuffer(2, frames, SAMPLE_RATE);
+  const L = buf.getChannelData(0);
+  const R = buf.getChannelData(1);
+  for (let i = 0; i < frames; i++) {
+    L[i] = ints[2 * i] / 32767.0;
+    R[i] = ints[2 * i + 1] / 32767.0;
+  }
+  nextTime = Math.max(nextTime, ctx.currentTime + 0.05);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.start(nextTime);
+  nextTime += buf.duration;
 }
 
 function handleMessage(data) {
   switch (data.type) {
-    case 'AUDIO': {
-      if (worklet) {
-        const bytes = b64ToBytes(data.pcm16);
-        const ints = new Int16Array(bytes.buffer);
-        const pcm = new Float32Array(ints.length);
-        for (let i = 0; i < ints.length; i++) pcm[i] = ints[i] / 32767.0;
-        worklet.port.postMessage({ pcm }, [pcm.buffer]);
-      }
+    case 'AUDIO':
+      playChunk(b64ToBytes(data.pcm16));
       break;
-    }
     case 'SPECTROGRAM':
       drawSpectrogram(b64ToBytes(data.data));
       break;
@@ -100,24 +110,12 @@ function connect() {
   };
 }
 
-toggleBtn.onclick = async () => {
+toggleBtn.onclick = () => {
   if (ctx) return;
-  ctx = new AudioContext({ sampleRate: SAMPLE_RATE });
-  await ctx.audioWorklet.addModule('audio_worklet.js');
-  worklet = new AudioWorkletNode(ctx, 'ring-buffer-processor');
-  worklet.port.onmessage = (e) => {
-    if (e.data && e.data.ready) {
-      statusEl.textContent = `streaming (context ${e.data.ctx_rate} Hz)`;
-    }
-    if (e.data && e.data.underruns) {
-      statsEl.textContent += ` | underruns ${e.data.underruns}`;
-    }
-  };
-  worklet.connect(ctx.destination);
-  toggleBtn.textContent = `buffering (context ${ctx.sampleRate} Hz)`;
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'CLIENT_INFO', sample_rate: ctx.sampleRate }));
-  }
+  ctx = new AudioContext();
+  nextTime = ctx.currentTime + 0.2;
+  statusEl.textContent = `streaming (context ${ctx.sampleRate} Hz)`;
+  toggleBtn.textContent = `audio enabled (context ${ctx.sampleRate} Hz)`;
   toggleBtn.disabled = true;
 };
 

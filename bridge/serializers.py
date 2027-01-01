@@ -8,29 +8,14 @@ SPEC_DB_MIN = -70.0
 SPEC_DB_MAX = 0.0
 
 
-def resample_pcm(pcm: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
-    """Linear resample of float PCM (samples, channels) along the time axis."""
-    pcm = np.asarray(pcm, dtype=np.float32)
-    if src_sr == dst_sr or len(pcm) == 0:
-        return pcm
-    n = len(pcm)
-    new_n = max(1, int(round(n * dst_sr / src_sr)))
-    pos = np.linspace(0, n - 1, new_n, dtype=np.float64)
-    i0 = np.floor(pos).astype(np.int64)
-    i1 = np.minimum(i0 + 1, n - 1)
-    w = (pos - i0)[:, None]
-    return (pcm[i0] * (1.0 - w) + pcm[i1] * w).astype(np.float32)
-
-
-def audio_message(pcm: np.ndarray, ts_ms: float, src_sr: int = CONFIG.SAMPLE_RATE,
-                  dst_sr: int | None = None) -> dict:
-    out = resample_pcm(pcm, src_sr, dst_sr or src_sr)
+def audio_message(pcm: np.ndarray, ts_ms: float) -> dict:
+    """Pack 44100 Hz float PCM (samples, channels) as int16 for the browser."""
     return {
         "type": AUDIO,
         "ts_ms": round(ts_ms, 2),
-        "samples": len(out),
-        "channels": out.shape[1],
-        "pcm16": pack_pcm16(out),
+        "samples": len(pcm),
+        "channels": pcm.shape[1],
+        "pcm16": pack_pcm16(pcm),
     }
 
 
