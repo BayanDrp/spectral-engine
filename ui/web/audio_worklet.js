@@ -17,8 +17,8 @@ class RingBufferProcessor extends AudioWorkletProcessor {
       const pcm = e.data.pcm;
       for (let i = 0; i < pcm.length; i++) {
         if (this.count >= this.capacity - CHANNELS) {
-          this.read = (this.read + 1) % this.capacity;
-          this.count--;
+          this.read = (this.read + CHANNELS) % this.capacity;
+          this.count -= CHANNELS;
         }
         this.buf[this.write] = pcm[i];
         this.write = (this.write + 1) % this.capacity;
