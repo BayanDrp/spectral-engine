@@ -8,6 +8,8 @@ from config import CONFIG
 from state import FilterState
 from control.filter_state import validate_state
 from source.pcm import load as load_pcm
+from source.youtube import resolve_audio
+from source.demux import iter_pcm_chunks
 from dsp.stft import stft_channels
 from dsp.quantize import precision_step, quantize_spectrum
 from dsp.filter import build_mask
@@ -37,7 +39,47 @@ def process(pcm: np.ndarray, cfg, state: FilterState) -> tuple[np.ndarray, dict]
     return out, stats
 
 
-async def serve_stream(input_path: str, cfg, state: FilterState, host: str, port: int, ui_port: int) -> None:
+async def file_chunks(input_path: str, cfg):
+    pcm = load_pcm(input_path, cfg)
+    for start in range(0, len(pcm), cfg.chunk_frames):
+        chunk = pcm[start:start + cfg.chunk_frames]
+        if len(chunk) == cfg.chunk_frames:
+            yield chunk
+
+
+async def live_chunks(url: str, cfg, user_agent: str = ""):
+    stream = iter_pcm_chunks(url, cfg, user_agent)
+    it = iter(stream)
+    queue = asyncio.Queue(maxsize=10)
+
+    async def producer():
+        try:
+            while True:
+                chunk = await asyncio.to_thread(next, it, None)
+                if chunk is None:
+                    break
+                await queue.put(chunk)
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(producer())
+    try:
+        while True:
+            chunk = await queue.get()
+            if chunk is None:
+                break
+            yield chunk
+    finally:
+        stream.close()
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+async def serve_chunks(source, cfg, state: FilterState, host: str, port: int,
+                       ui_port: int, pace: bool = True) -> None:
     controller = Controller(validate_state(state))
     bridge = BridgeServer(host, port, controller)
     ui_dir = str(Path(__file__).resolve().parent / "ui" / "web")
@@ -46,14 +88,10 @@ async def serve_stream(input_path: str, cfg, state: FilterState, host: str, port
     print(f"UI: http://{host}:{ui_port}")
     print(f"WS: ws://{host}:{port}")
     try:
-        pcm = load_pcm(input_path, cfg)
         proc = ChunkProcessor(cfg=cfg, state=controller.state)
         t_start = time.perf_counter()
         idx = 0
-        for start in range(0, len(pcm), cfg.chunk_frames):
-            chunk = pcm[start:start + cfg.chunk_frames]
-            if len(chunk) < proc.overlap:
-                break
+        async for chunk in source:
             proc.set_state(controller.state)
             t0 = time.perf_counter()
             filtered = proc.process(chunk)
@@ -63,18 +101,29 @@ async def serve_stream(input_path: str, cfg, state: FilterState, host: str, port
             await bridge.broadcast(spectrogram_message(filtered, cfg))
             await bridge.broadcast(stats_message(proc_ms, idx, ts_ms, len(bridge.clients)))
             idx += 1
-            delay = idx * (cfg.CHUNK_DURATION_MS / 1000.0) - (time.perf_counter() - t_start)
-            if delay > 0:
-                await asyncio.sleep(delay)
+            if pace:
+                delay = idx * (cfg.CHUNK_DURATION_MS / 1000.0) - (time.perf_counter() - t_start)
+                if delay > 0:
+                    await asyncio.sleep(delay)
     finally:
         await bridge.close()
         httpd.shutdown()
         httpd.server_close()
 
 
+async def serve_stream(input_path: str, cfg, state: FilterState, host: str, port: int, ui_port: int) -> None:
+    await serve_chunks(file_chunks(input_path, cfg), cfg, state, host, port, ui_port, pace=True)
+
+
+async def serve_live(url: str, cfg, state: FilterState, host: str, port: int, ui_port: int) -> None:
+    audio = await asyncio.to_thread(resolve_audio, url)
+    print(f"source: {audio.title} ({audio.duration}s, {audio.ext})")
+    await serve_chunks(live_chunks(audio.url, cfg, audio.user_agent), cfg, state, host, port, ui_port, pace=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Spectral audio component filter")
-    parser.add_argument("--input", required=True, help="input audio or video file")
+    parser.add_argument("--input", help="input audio or video file")
     parser.add_argument("--output", help="filtered WAV output path")
     parser.add_argument("--knob", default="1.00001", help="precision knob, e.g. 1.00 or 1.00001")
     parser.add_argument("--mute", nargs="*", default=[], help="components to mute")
@@ -84,6 +133,7 @@ def main() -> None:
     parser.add_argument("--recipe", help="load FilterState from recipe.json")
     parser.add_argument("--recipe-out", help="save recipe.json path")
     parser.add_argument("--serve", action="store_true", help="stream over WebSocket with browser UI")
+    parser.add_argument("--live", help="YouTube URL to stream live (implies --serve)")
     parser.add_argument("--host", default=CONFIG.WS_HOST)
     parser.add_argument("--port", type=int, default=CONFIG.WS_PORT)
     parser.add_argument("--ui-port", type=int, default=CONFIG.WS_PORT + 1)
@@ -102,9 +152,16 @@ def main() -> None:
             custom_bands=custom_bands,
         ))
 
+    if args.live:
+        asyncio.run(serve_live(args.live, cfg, state, args.host, args.port, args.ui_port))
+        return
     if args.serve:
+        if not args.input:
+            parser.error("--serve requires --input or --live")
         asyncio.run(serve_stream(args.input, cfg, state, args.host, args.port, args.ui_port))
         return
+    if not args.input:
+        parser.error("provide --input or --live")
 
     pcm = load_pcm(args.input, cfg)
     out, stats = process(pcm, cfg, state)

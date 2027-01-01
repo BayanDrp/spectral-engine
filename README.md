@@ -30,7 +30,7 @@ Z -> [procedural build_mask OR model_mask] -> apply_mask -> ISTFT
 - [x] Model 1 Mask CNN architecture (untrained weights included separately)
 - [x] Stage 2: ChunkProcessor for 100 ms streaming chunks
 - [x] WebSocket bridge and browser UI
-- [ ] Live source (yt-dlp / ffmpeg)
+- [x] Live source (yt-dlp / ffmpeg)
 - [ ] Optional UDP transport (v2)
 - [ ] Trained model weights (v2)
 
@@ -104,6 +104,13 @@ Serve a file in real time with the WebSocket bridge and browser controls:
 
 ```
 python3 main.py --serve --input song.mp3
+```
+
+Stream a YouTube URL live (resolves with `yt-dlp`, decodes with `ffmpeg`, no
+pre-download):
+
+```
+python3 main.py --live 'https://www.youtube.com/watch?v=...'
 ```
 
 Open `http://127.0.0.1:8766` in a browser and click **Enable audio**.
