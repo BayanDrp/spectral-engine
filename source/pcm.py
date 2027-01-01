@@ -13,7 +13,7 @@ def load(path: str, cfg: Config) -> np.ndarray:
         "ffmpeg", "-v", "error", "-i", path,
         "-f", "s16le", "-acodec", "pcm_s16le",
         "-ar", str(cfg.SAMPLE_RATE),
-        "-ac", str(cfg.CHANNELS),
+        "-ac", str(cfg.CHANNELS),  # upmix mono to stereo, downmix >2 to stereo
         "pipe:1",
     ]
     result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
