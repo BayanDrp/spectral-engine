@@ -106,12 +106,15 @@ toggleBtn.onclick = async () => {
   await ctx.audioWorklet.addModule('audio_worklet.js');
   worklet = new AudioWorkletNode(ctx, 'ring-buffer-processor');
   worklet.port.onmessage = (e) => {
+    if (e.data && e.data.ready) {
+      statusEl.textContent = `streaming (context ${e.data.ctx_rate} Hz)`;
+    }
     if (e.data && e.data.underruns) {
       statsEl.textContent += ` | underruns ${e.data.underruns}`;
     }
   };
   worklet.connect(ctx.destination);
-  toggleBtn.textContent = 'audio enabled';
+  toggleBtn.textContent = `buffering (context ${ctx.sampleRate} Hz)`;
   toggleBtn.disabled = true;
 };
 
