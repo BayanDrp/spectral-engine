@@ -5,40 +5,41 @@ import torch.nn.functional as F
 
 
 class Model(nn.Module):
-        def __init__(self ,  freq_bins ,N_frames , dropout ,kernel_size , Dilations ,
-                     in_channels=4 , base_channels=16 , out_channels=1):
-            super(Model, self).__init__()
-            self.freq_bins = freq_bins
-            self.n_frames =N_frames
-            self.dropout = nn.Dropout(dropout)
-            self.kernel_size = kernel_size
-            self.dilations = Dilations
-            if kernel_size % 2 == 0:
-                raise ValueError("kernel_size must be odd to keep spatial shape")
-            # layers
-            self.convs = nn.ModuleList([
-                nn.Conv2d(
-                    in_channels if i == 0 else base_channels,
-                    base_channels,
-                    kernel_size=self.kernel_size,
-                    dilation=d,
-                    padding=d * (kernel_size // 2),
-                )
-                for i, d in enumerate(self.dilations)
-            ])
-            self.bns = nn.ModuleList([
-                nn.BatchNorm2d(base_channels) for _ in self.dilations
-            ])
-            self.head = nn.Conv2d(base_channels, out_channels, kernel_size=1)
+    def __init__(self, freq_bins, N_frames, dropout, kernel_size, Dilations,
+                 in_channels=4, base_channels=32, out_channels=1):
+        super(Model, self).__init__()
+        self.freq_bins = freq_bins
+        self.n_frames = N_frames
+        self.dropout = nn.Dropout(dropout)
+        self.kernel_size = kernel_size
+        self.dilations = tuple(Dilations)
+        if kernel_size % 2 == 0:
+            raise ValueError("kernel_size must be odd to keep spatial shape")
 
-        def forward(self, x):
-            if x.dim() == 3:
-                x = x.unsqueeze(0)
-            h = x
-            for conv, bn in zip(self.convs, self.bns):
-                h = F.relu(bn(conv(h)))
-                h = self.dropout(h)
-            return th.sigmoid(self.head(h))
+        wide = len(self.dilations) // 2
+        channels = [base_channels * 2 if i == wide else base_channels
+                    for i in range(len(self.dilations))]
+        prev = in_channels
+        convs, bns = [], []
+        for i, (d, c_out) in enumerate(zip(self.dilations, channels)):
+            convs.append(nn.Conv2d(
+                prev, c_out, kernel_size=kernel_size,
+                dilation=d, padding=d * (kernel_size // 2),
+            ))
+            bns.append(nn.BatchNorm2d(c_out))
+            prev = c_out
+        self.convs = nn.ModuleList(convs)
+        self.bns = nn.ModuleList(bns)
+        self.head = nn.Conv2d(prev, out_channels, kernel_size=1)
+
+    def forward(self, x):
+        if x.dim() == 3:
+            x = x.unsqueeze(0)
+        h = x
+        for conv, bn in zip(self.convs, self.bns):
+            h = F.relu(bn(conv(h)))
+            h = self.dropout(h)
+        return th.sigmoid(self.head(h))
 
 
 def model_mask(Z: np.ndarray, model: nn.Module, device=None) -> np.ndarray:
