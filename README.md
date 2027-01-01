@@ -29,7 +29,7 @@ Z -> [procedural build_mask OR model_mask] -> apply_mask -> ISTFT
 - [x] CLI with WAV output and recipe replay
 - [x] Model 1 Mask CNN architecture (untrained weights included separately)
 - [x] Stage 2: ChunkProcessor for 100 ms streaming chunks
-- [ ] WebSocket bridge and browser UI
+- [x] WebSocket bridge and browser UI
 - [ ] Live source (yt-dlp / ffmpeg)
 - [ ] Optional UDP transport (v2)
 - [ ] Trained model weights (v2)
@@ -97,6 +97,20 @@ proc = ChunkProcessor(state=FilterState(muted=("bass",), knob="1.00"))
 for chunk in pcm_chunks:        # each (4410, 2), 100 ms
     filtered = proc.process(chunk)
 ```
+
+## Browser UI
+
+Serve a file in real time with the WebSocket bridge and browser controls:
+
+```
+python3 main.py --serve --input song.mp3
+```
+
+Open `http://127.0.0.1:8766` in a browser and click **Enable audio**.
+
+Messages: `AUDIO` (int16 PCM chunks), `SPECTROGRAM` (128 log-spaced dB bands),
+`STATS` (processing time), and `CONTROL` (FilterState changes from the UI).
+Browser playback uses AudioWorklet with a ring buffer.
 
 ## Tests
 

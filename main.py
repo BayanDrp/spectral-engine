@@ -1,4 +1,6 @@
 import argparse
+import asyncio
+import time
 from pathlib import Path
 import numpy as np
 
@@ -13,6 +15,10 @@ from dsp.masks import apply_mask
 from dsp.istft import istft_channels
 from output.audio import save_wav
 from output.recipe import load_recipe, make_recipe, save_recipe, state_from_recipe
+from control.controller import Controller
+from dsp.chunk import ChunkProcessor
+from bridge.ws_server import BridgeServer, start_ui_server
+from bridge.serializers import audio_message, spectrogram_message, stats_message
 
 
 def process(pcm: np.ndarray, cfg, state: FilterState) -> tuple[np.ndarray, dict]:
@@ -31,6 +37,41 @@ def process(pcm: np.ndarray, cfg, state: FilterState) -> tuple[np.ndarray, dict]
     return out, stats
 
 
+async def serve_stream(input_path: str, cfg, state: FilterState, host: str, port: int, ui_port: int) -> None:
+    controller = Controller(validate_state(state))
+    bridge = BridgeServer(host, port, controller)
+    ui_dir = str(Path(__file__).resolve().parent / "ui" / "web")
+    httpd = start_ui_server(ui_dir, ui_port)
+    await bridge.start()
+    print(f"UI: http://{host}:{ui_port}")
+    print(f"WS: ws://{host}:{port}")
+    try:
+        pcm = load_pcm(input_path, cfg)
+        proc = ChunkProcessor(cfg=cfg, state=controller.state)
+        t_start = time.perf_counter()
+        idx = 0
+        for start in range(0, len(pcm), cfg.chunk_frames):
+            chunk = pcm[start:start + cfg.chunk_frames]
+            if len(chunk) < proc.overlap:
+                break
+            proc.set_state(controller.state)
+            t0 = time.perf_counter()
+            filtered = proc.process(chunk)
+            proc_ms = (time.perf_counter() - t0) * 1000
+            ts_ms = idx * cfg.CHUNK_DURATION_MS
+            await bridge.broadcast(audio_message(filtered, ts_ms))
+            await bridge.broadcast(spectrogram_message(filtered, cfg))
+            await bridge.broadcast(stats_message(proc_ms, idx, ts_ms, len(bridge.clients)))
+            idx += 1
+            delay = idx * (cfg.CHUNK_DURATION_MS / 1000.0) - (time.perf_counter() - t_start)
+            if delay > 0:
+                await asyncio.sleep(delay)
+    finally:
+        await bridge.close()
+        httpd.shutdown()
+        httpd.server_close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Spectral audio component filter")
     parser.add_argument("--input", required=True, help="input audio or video file")
@@ -42,6 +83,10 @@ def main() -> None:
     parser.add_argument("--gain", type=float, default=1.0, help="output gain")
     parser.add_argument("--recipe", help="load FilterState from recipe.json")
     parser.add_argument("--recipe-out", help="save recipe.json path")
+    parser.add_argument("--serve", action="store_true", help="stream over WebSocket with browser UI")
+    parser.add_argument("--host", default=CONFIG.WS_HOST)
+    parser.add_argument("--port", type=int, default=CONFIG.WS_PORT)
+    parser.add_argument("--ui-port", type=int, default=CONFIG.WS_PORT + 1)
     args = parser.parse_args()
 
     cfg = CONFIG
@@ -56,6 +101,10 @@ def main() -> None:
             muted=tuple(args.mute),
             custom_bands=custom_bands,
         ))
+
+    if args.serve:
+        asyncio.run(serve_stream(args.input, cfg, state, args.host, args.port, args.ui_port))
+        return
 
     pcm = load_pcm(args.input, cfg)
     out, stats = process(pcm, cfg, state)
