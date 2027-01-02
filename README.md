@@ -136,6 +136,8 @@ trained weights are shipped yet.
 ## Documentation
 
 - [Architecture and model choice](docs/ARCHITECTURE.md)
+- [Decisions](docs/DECISIONS.md)
+- [Model plan](docs/MODEL_PLAN.md)
 
 ## License
 
