@@ -27,9 +27,10 @@ class BridgeTests(unittest.TestCase):
         a = audio_message(pcm, 100.0)
         self.assertEqual(a["type"], AUDIO)
         self.assertEqual(a["samples"], CONFIG.chunk_frames)
-        s = spectrogram_message(pcm, CONFIG)
+        s = spectrogram_message(pcm, CONFIG, ts_ms=200.0)
         self.assertEqual(s["type"], SPECTROGRAM)
         self.assertEqual(s["bands"], 128)
+        self.assertEqual(s["ts_ms"], 200.0)
         st = stats_message(1.2, 0, 0.0, 1)
         self.assertEqual(st["type"], STATS)
 

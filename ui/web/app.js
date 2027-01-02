@@ -1,6 +1,7 @@
 const WS_PORT = 8765;
 const SAMPLE_RATE = 44100;
 const SPEC_BANDS = 128;
+const LOOKAHEAD_S = 0.3;
 
 let ws = null;
 let ctx = null;
@@ -8,6 +9,11 @@ let nextTime = 0;
 let knob = '1.00001';
 let muted = new Set();
 let customBands = [];
+
+const audioQueue = [];
+const specMap = new Map();
+const specScheduled = new Map();
+const specDrawQueue = [];
 
 const statusEl = document.getElementById('status');
 const statsEl = document.getElementById('stats');
@@ -54,8 +60,14 @@ function drawSpectrogram(bytes) {
   }
 }
 
-function playChunk(bytes) {
-  if (!ctx) return;
+function pairSpec(tsMs) {
+  if (!specMap.has(tsMs) || !specScheduled.has(tsMs)) return;
+  specDrawQueue.push({ at: specScheduled.get(tsMs), bytes: specMap.get(tsMs) });
+  specMap.delete(tsMs);
+  specScheduled.delete(tsMs);
+}
+
+function makeBuffer(bytes) {
   const ints = new Int16Array(bytes.buffer);
   const frames = ints.length / 2;
   const buf = ctx.createBuffer(2, frames, SAMPLE_RATE);
@@ -65,21 +77,43 @@ function playChunk(bytes) {
     L[i] = ints[2 * i] / 32767.0;
     R[i] = ints[2 * i + 1] / 32767.0;
   }
-  nextTime = Math.max(nextTime, ctx.currentTime + 0.05);
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.connect(ctx.destination);
-  src.start(nextTime);
-  nextTime += buf.duration;
+  return buf;
+}
+
+function drainAudio() {
+  if (!ctx) return;
+  while (audioQueue.length && nextTime <= ctx.currentTime + LOOKAHEAD_S) {
+    const item = audioQueue.shift();
+    const buf = makeBuffer(item.bytes);
+    const startAt = Math.max(nextTime, ctx.currentTime + 0.02);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(startAt);
+    nextTime = startAt + buf.duration;
+    specScheduled.set(item.ts_ms, startAt);
+    pairSpec(item.ts_ms);
+  }
+}
+
+function drawLoop() {
+  if (ctx) {
+    while (specDrawQueue.length && specDrawQueue[0].at <= ctx.currentTime) {
+      drawSpectrogram(specDrawQueue.shift().bytes);
+    }
+  }
+  requestAnimationFrame(drawLoop);
 }
 
 function handleMessage(data) {
   switch (data.type) {
     case 'AUDIO':
-      playChunk(b64ToBytes(data.pcm16));
+      audioQueue.push({ bytes: b64ToBytes(data.pcm16), ts_ms: data.ts_ms });
+      drainAudio();
       break;
     case 'SPECTROGRAM':
-      drawSpectrogram(b64ToBytes(data.data));
+      specMap.set(data.ts_ms, b64ToBytes(data.data));
+      pairSpec(data.ts_ms);
       break;
     case 'STATS':
       statsEl.textContent = `chunk ${data.chunk} | ${data.proc_ms} ms | clients ${data.clients}`;
@@ -113,7 +147,9 @@ function connect() {
 toggleBtn.onclick = () => {
   if (ctx) return;
   ctx = new AudioContext();
-  nextTime = ctx.currentTime + 0.2;
+  nextTime = ctx.currentTime + 0.1;
+  setInterval(drainAudio, 50);
+  drawLoop();
   statusEl.textContent = `streaming (context ${ctx.sampleRate} Hz)`;
   toggleBtn.textContent = `audio enabled (context ${ctx.sampleRate} Hz)`;
   toggleBtn.disabled = true;

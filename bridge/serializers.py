@@ -19,7 +19,8 @@ def audio_message(pcm: np.ndarray, ts_ms: float) -> dict:
     }
 
 
-def spectrogram_message(pcm: np.ndarray, cfg=CONFIG, bands: int = SPEC_BANDS) -> dict:
+def spectrogram_message(pcm: np.ndarray, cfg=CONFIG, bands: int = SPEC_BANDS,
+                        ts_ms: float = 0.0) -> dict:
     """Downsample filtered PCM into one log-spaced dB column per chunk."""
     Z = stft_channels(pcm, cfg)
     mag = np.abs(Z).mean(axis=(0, 2))          # (freq_bins,)
@@ -34,6 +35,7 @@ def spectrogram_message(pcm: np.ndarray, cfg=CONFIG, bands: int = SPEC_BANDS) ->
     norm = np.clip((db - SPEC_DB_MIN) / (SPEC_DB_MAX - SPEC_DB_MIN), 0.0, 1.0)
     return {
         "type": SPECTROGRAM,
+        "ts_ms": round(ts_ms, 2),
         "bands": bands,
         "db_min": SPEC_DB_MIN,
         "db_max": SPEC_DB_MAX,

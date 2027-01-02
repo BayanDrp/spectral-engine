@@ -89,7 +89,7 @@ async def serve_chunks(source, cfg, state: FilterState, host: str, port: int,
     print(f"WS: ws://{host}:{port}")
     try:
         proc = ChunkProcessor(cfg=cfg, state=controller.state)
-        t_start = time.perf_counter()
+        t_start = None
         idx = 0
         async for chunk in source:
             proc.set_state(controller.state)
@@ -98,11 +98,14 @@ async def serve_chunks(source, cfg, state: FilterState, host: str, port: int,
             proc_ms = (time.perf_counter() - t0) * 1000
             ts_ms = idx * cfg.CHUNK_DURATION_MS
             await bridge.broadcast(audio_message(filtered, ts_ms))
-            await bridge.broadcast(spectrogram_message(filtered, cfg))
+            await bridge.broadcast(spectrogram_message(filtered, cfg, ts_ms=ts_ms))
             await bridge.broadcast(stats_message(proc_ms, idx, ts_ms, len(bridge.clients)))
             idx += 1
             if pace:
-                delay = idx * (cfg.CHUNK_DURATION_MS / 1000.0) - (time.perf_counter() - t_start)
+                now = time.perf_counter()
+                if t_start is None:
+                    t_start = now
+                delay = idx * (cfg.CHUNK_DURATION_MS / 1000.0) - (now - t_start)
                 if delay > 0:
                     await asyncio.sleep(delay)
     finally:
@@ -118,7 +121,7 @@ async def serve_stream(input_path: str, cfg, state: FilterState, host: str, port
 async def serve_live(url: str, cfg, state: FilterState, host: str, port: int, ui_port: int) -> None:
     audio = await asyncio.to_thread(resolve_audio, url)
     print(f"source: {audio.title} ({audio.duration}s, {audio.ext})")
-    await serve_chunks(live_chunks(audio.url, cfg, audio.user_agent), cfg, state, host, port, ui_port, pace=False)
+    await serve_chunks(live_chunks(audio.url, cfg, audio.user_agent), cfg, state, host, port, ui_port, pace=True)
 
 
 def main() -> None:
