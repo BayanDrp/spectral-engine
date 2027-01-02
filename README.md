@@ -133,6 +133,10 @@ stereo center extraction do not isolate vocals reliably. The Mask CNN in
 `dsp/model.py` is the architecture selected by a Kaggle bake-off, but no
 trained weights are shipped yet.
 
+## Documentation
+
+- [Architecture and model choice](docs/ARCHITECTURE.md)
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
